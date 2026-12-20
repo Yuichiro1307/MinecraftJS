@@ -3,38 +3,57 @@ name: Deploy MinecraftJS
 
 on:
   push:
-    branches: [main]
+    branches:
+      - '**'
+    paths-ignore:
+      - '.github/**'
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
+
+concurrency:
+  group: minecraftjs-pages
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
-      - run: npm ci
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
 
-      - name: Build
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build MinecraftJS
         run: npm run build -- --static --out=dist/site
 
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist/site
+      - name: Determine destination
+        id: destination
+        shell: bash
+        run: |
+          BRANCH="${GITHUB_REF_NAME//\//-}"
+          echo "dir=$BRANCH" >> "$GITHUB_OUTPUT"
 
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-    steps:
-      - uses: actions/deploy-pages@v4
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: dist/site
+          publish_branch: gh-pages
+          destination_dir: ${{ steps.destination.outputs.dir }}
+          keep_files: true
