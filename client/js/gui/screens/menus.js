@@ -35,11 +35,11 @@ export class TitleScreen extends Screen {
     const cx = Math.floor(this.width / 2);
     const y = this.height / 4 + 48;
     const sp = new Button(1, cx - 100, y, 200, 20, tr('menu.singleplayer'));
-    sp.enabled = false;
+    sp.enabled = true;
     this.buttons.push(sp);
     this.buttons.push(new Button(2, cx - 100, y + 24, 200, 20, tr('menu.multiplayer'), () => g.screens.open(new MultiplayerScreen(g, this))));
     const realms = new Button(14, cx - 100, y + 48, 200, 20, tr('menu.online'));
-    realms.enabled = false;
+    realms.enabled = true;
     this.buttons.push(realms);
     this.buttons.push(new Button(0, cx - 100, y + 72 + 12, 98, 20, tr('menu.options'), () => {
       import('./options.js').then((m) => g.screens.open(new m.OptionsScreen(g, this)));
