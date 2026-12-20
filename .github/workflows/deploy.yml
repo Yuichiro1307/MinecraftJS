@@ -1,12 +1,20 @@
 
-name: Deploy MinecraftJS
+name: MinecraftJS Build and Deploy
 
 on:
   push:
     branches:
-      - '**'
-    paths-ignore:
-      - '.github/**'
+      - "1.8.9"
+      - "1.12.2"
+      - "1.13.2"
+      - "1.14.4"
+      - "1.15.2"
+      - "1.16.5"
+      - "1.17.1"
+      - "1.18.2"
+      - "1.19.4"
+      - "1.20.6"
+
   workflow_dispatch:
 
 permissions:
@@ -18,42 +26,251 @@ concurrency:
 
 jobs:
   build:
+    name: Build Minecraft ${{ matrix.version }}
     runs-on: ubuntu-latest
 
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+
+      matrix:
+        version:
+          - "1.8.9"
+          - "1.12.2"
+          - "1.13.2"
+          - "1.14.4"
+          - "1.15.2"
+          - "1.16.5"
+          - "1.17.1"
+          - "1.18.2"
+          - "1.19.4"
+          - "1.20.6"
+
     steps:
-      - name: Checkout
+      - name: Checkout source branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version }}
+          path: source
+          fetch-depth: 1
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: source/package-lock.json
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
+      - name: Check build files
+        working-directory: source
+        run: |
+          test -f package.json
+          test -f package-lock.json
+          test -f tools/build.js
+          test -f client/index.html
 
       - name: Install dependencies
+        working-directory: source
         run: npm ci
 
-      - name: Build MinecraftJS
-        run: npm run build -- --static --out=dist/site
+      - name: Build static website
+        working-directory: source
+        run: |
+          npm run build -- --static --out=dist/site
 
-      - name: Determine destination
-        id: destination
+      - name: Verify build output
+        working-directory: source
+        run: |
+          test -f dist/site/index.html
+          test -f dist/site/config.json
+          test -d dist/site/js
+          test -d dist/site/assets
+          test -d dist/site/data
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: minecraftjs-${{ matrix.version }}
+          path: source/dist/site/
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all version builds
+        uses: actions/download-artifact@v4
+        with:
+          path: builds
+          pattern: minecraftjs-*
+          merge-multiple: false
+
+      - name: Assemble website
         shell: bash
         run: |
-          BRANCH="${GITHUB_REF_NAME//\//-}"
-          echo "dir=$BRANCH" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
 
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v4
+          mkdir -p public
+
+          versions=(
+            "1.8.9"
+            "1.12.2"
+            "1.13.2"
+            "1.14.4"
+            "1.15.2"
+            "1.16.5"
+            "1.17.1"
+            "1.18.2"
+            "1.19.4"
+            "1.20.6"
+          )
+
+          for version in "${versions[@]}"; do
+            artifact="builds/minecraftjs-${version}"
+
+            if [ ! -f "$artifact/index.html" ]; then
+              echo "Missing build for Minecraft ${version}"
+              exit 1
+            fi
+
+            mkdir -p "public/${version}"
+
+            cp -a "${artifact}/." "public/${version}/"
+
+            echo "Prepared Minecraft ${version}"
+          done
+
+      - name: Generate version selector
+        shell: bash
+        run: |
+          cat > public/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+
+            <meta name="theme-color" content="#171717">
+
+            <title>MinecraftJS</title>
+
+            <style>
+              * {
+                box-sizing: border-box;
+              }
+
+              body {
+                margin: 0;
+                min-height: 100vh;
+                display: grid;
+                place-items: center;
+                background: #171717;
+                color: #fff;
+                font-family: system-ui, sans-serif;
+              }
+
+              main {
+                width: min(500px, 92%);
+                padding: 30px 20px;
+                text-align: center;
+              }
+
+              h1 {
+                font-size: 36px;
+                margin-bottom: 8px;
+              }
+
+              .subtitle {
+                color: #aaa;
+                margin-bottom: 30px;
+              }
+
+              .versions {
+                display: grid;
+                grid-template-columns: repeat(2, 1fr);
+                gap: 12px;
+              }
+
+              .versions a {
+                display: block;
+                padding: 17px 10px;
+                border-radius: 8px;
+                background: #292929;
+                border: 1px solid #444;
+                color: white;
+                text-decoration: none;
+                transition: background .15s;
+              }
+
+              .versions a:hover {
+                background: #454545;
+              }
+
+              footer {
+                margin-top: 30px;
+                color: #777;
+                font-size: 13px;
+              }
+
+              @media(max-width: 360px) {
+                .versions {
+                  grid-template-columns: 1fr;
+                }
+              }
+            </style>
+          </head>
+
+          <body>
+            <main>
+              <h1>MinecraftJS</h1>
+
+              <p class="subtitle">
+                Select your Minecraft version
+              </p>
+
+              <div class="versions">
+                <a href="./1.8.9/">Minecraft 1.8.9</a>
+                <a href="./1.12.2/">Minecraft 1.12.2</a>
+                <a href="./1.13.2/">Minecraft 1.13.2</a>
+                <a href="./1.14.4/">Minecraft 1.14.4</a>
+                <a href="./1.15.2/">Minecraft 1.15.2</a>
+                <a href="./1.16.5/">Minecraft 1.16.5</a>
+                <a href="./1.17.1/">Minecraft 1.17.1</a>
+                <a href="./1.18.2/">Minecraft 1.18.2</a>
+                <a href="./1.19.4/">Minecraft 1.19.4</a>
+                <a href="./1.20.6/">Minecraft 1.20.6</a>
+              </div>
+
+              <footer>
+                MinecraftJS Multi-Version Client
+              </footer>
+            </main>
+          </body>
+          </html>
+          EOF
+
+      - name: Create Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: dist/site
-          publish_branch: gh-pages
-          destination_dir: ${{ steps.destination.outputs.dir }}
-          keep_files: true
+          path: public
+
+  deploy-pages:
+    name: Publish GitHub Pages
+    needs: deploy
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
